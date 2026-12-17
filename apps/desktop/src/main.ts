@@ -7,6 +7,7 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { readFileSync } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { adoptMovedAppImage, installLinuxAppImageEntry } from './linux-appimage-entry.ts'
@@ -39,7 +40,13 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
-import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+import {
+  DEFAULT_DESKTOP_PRODUCT_NAME,
+  desktopUpdateReadyConfirmation,
+  formatDesktopMessage,
+  resolveDesktopLocale,
+  resolveDesktopStartupLocale,
+} from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -111,8 +118,40 @@ if (process.platform === 'linux' && app.isPackaged) {
   })
 }
 
+function readPackagedProductName(): string | undefined {
+  let raw: string
+  try {
+    raw = readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')
+  } catch (error) {
+    // Missing or unreadable manifest falls back to the default product name during early startup.
+    void error
+    return undefined
+  }
+  let manifest: unknown
+  try {
+    manifest = JSON.parse(raw)
+  } catch (error) {
+    // Malformed manifest falls back to the default product name during early startup.
+    void error
+    return undefined
+  }
+  if (typeof manifest === 'object' && manifest !== null && 'dshDesktopProductName' in manifest
+    && typeof manifest.dshDesktopProductName === 'string' && manifest.dshDesktopProductName.trim() !== '') {
+    return manifest.dshDesktopProductName.trim()
+  }
+  return undefined
+}
+
+function resolveRuntimeProductName(): string {
+  const configured = !app.isPackaged ? process.env.DSH_DESKTOP_PRODUCT_NAME?.trim() : undefined
+  if (configured !== undefined && configured !== '') return configured
+  return readPackagedProductName() ?? DEFAULT_DESKTOP_PRODUCT_NAME
+}
+
+const desktopProductName = resolveRuntimeProductName()
+
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
+  return resolveDesktopLocale(windowsLanguage ?? app.getLocale(), desktopProductName)
 }
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
@@ -474,7 +513,8 @@ async function main(): Promise<void> {
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
   const systemLanguages = app.getPreferredSystemLanguages()
   let locale = windowsLanguage === undefined
-    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
+    ? resolveDesktopStartupLocale(null, systemLanguages, desktopProductName)
+    : resolveDesktopLocale(windowsLanguage, desktopProductName)
   windowsLanguage = locale.id
   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
@@ -971,7 +1011,7 @@ async function main(): Promise<void> {
     const window = mainWindow
     if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
       || typeof next !== 'string') return
-    const current = resolveDesktopStartupLocale(next, systemLanguages)
+    const current = resolveDesktopStartupLocale(next, systemLanguages, desktopProductName)
     writeDesktopLocaleCache(app.getPath('userData'), current.id)
     if (current.id === locale.id) return
     locale = current
@@ -1276,7 +1316,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'DeepSeek Harness',
+    applicationName: desktopProductName,
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
@@ -1671,7 +1711,7 @@ async function main(): Promise<void> {
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
+    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages, desktopProductName)
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()

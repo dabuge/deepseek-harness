@@ -1633,6 +1633,9 @@ export const pt = {
   mandatoryNotification: 'Retorne ao aplicativo para confirmar a instalação e reinicie.',
 } satisfies DesktopMessages
 
+/** Default Desktop product name embedded in shipped shell copy. */
+export const DEFAULT_DESKTOP_PRODUCT_NAME = 'DeepSeek Harness'
+
 const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 
 /** Locale payload exposed to the Desktop-owned renderer. */
@@ -1641,30 +1644,65 @@ export interface DesktopLocale {
   readonly messages: DesktopMessages
 }
 
-/** Resolve Electron's locale to one shipped Desktop dictionary. */
-export function resolveDesktopLocale(locale: string): DesktopLocale {
+/**
+ * Replace the default product name in a Desktop message dictionary when a custom brand name is configured.
+ * @param messages - Shipped Desktop dictionary.
+ * @param productName - Configured product display name.
+ * @returns Original dictionary when unchanged, or a copy with the configured product name substituted.
+ */
+export function applyDesktopProductName(messages: DesktopMessages, productName: string): DesktopMessages {
+  const trimmed = productName.trim()
+  if (trimmed === '' || trimmed === DEFAULT_DESKTOP_PRODUCT_NAME) return messages
+  const branded: Record<keyof DesktopMessages, string> = { ...messages }
+  for (const key of Object.keys(branded) as (keyof DesktopMessages)[]) {
+    if (branded[key].includes(DEFAULT_DESKTOP_PRODUCT_NAME)) {
+      branded[key] = branded[key].replaceAll(DEFAULT_DESKTOP_PRODUCT_NAME, trimmed)
+    }
+  }
+  return branded
+}
+
+/**
+ * Resolve Electron's locale to one shipped Desktop dictionary.
+ * @param locale - Locale tag reported by Electron or saved preference.
+ * @param productName - Optional product display name override.
+ * @returns Resolved locale identifier and message dictionary.
+ */
+export function resolveDesktopLocale(locale: string, productName = DEFAULT_DESKTOP_PRODUCT_NAME): DesktopLocale {
   const primary = locale.toLowerCase().split('-')[0]
   if (primary !== undefined && Object.hasOwn(dictionaries, primary)) {
     const id = primary as keyof typeof dictionaries
-    return { id: id === 'zh' ? 'zh-CN' : id, messages: dictionaries[id] }
+    return {
+      id: id === 'zh' ? 'zh-CN' : id,
+      messages: applyDesktopProductName(dictionaries[id], productName),
+    }
   }
-  return { id: 'en', messages: en }
+  return { id: 'en', messages: applyDesktopProductName(en, productName) }
 }
 
 /**
  * Choose a built-in dictionary from the shared preference, then ordered OS languages.
  * @param preference - explicit locale.preference, or null when no language was selected.
  * @param languages - operating-system languages in preference order.
+ * @param productName - Optional product display name override.
  * @returns the supported dictionary, falling back to English.
  */
-export function resolveDesktopStartupLocale(preference: string | null, languages: readonly string[]): DesktopLocale {
+export function resolveDesktopStartupLocale(
+  preference: string | null,
+  languages: readonly string[],
+  productName = DEFAULT_DESKTOP_PRODUCT_NAME,
+): DesktopLocale {
   const selected = preference?.toLowerCase()
-  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) return resolveDesktopLocale(selected)
+  if (selected !== undefined && Object.hasOwn(dictionaries, selected)) {
+    return resolveDesktopLocale(selected, productName)
+  }
   for (const language of languages) {
     const primary = language.toLowerCase().split('-')[0]
-    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) return resolveDesktopLocale(primary)
+    if (primary !== undefined && Object.hasOwn(dictionaries, primary)) {
+      return resolveDesktopLocale(primary, productName)
+    }
   }
-  return resolveDesktopLocale('en')
+  return resolveDesktopLocale('en', productName)
 }
 
 /** Replace named placeholders in one locale-owned message. */

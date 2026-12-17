@@ -1,6 +1,21 @@
 /** Environment variable that supplies the Electron application identifier. */
 export const DESKTOP_APP_ID_ENV: 'DSH_DESKTOP_APP_ID'
 
+/** Environment variable that overrides the Desktop application display and bundle name. */
+export const DESKTOP_PRODUCT_NAME_ENV: 'DSH_DESKTOP_PRODUCT_NAME'
+
+/** Environment variable that overrides the Desktop artifact filename and Linux executable slug. */
+export const DESKTOP_ARTIFACT_NAME_ENV: 'DSH_DESKTOP_ARTIFACT_NAME'
+
+/** Environment variable that points to a directory of override Desktop icon assets. */
+export const DESKTOP_ICON_DIR_ENV: 'DSH_DESKTOP_ICON_DIR'
+
+/** Default Desktop application display and bundle name. */
+export const DEFAULT_DESKTOP_PRODUCT_NAME: 'DeepSeek Harness'
+
+/** Default Desktop artifact filename prefix and Linux executable slug. */
+export const DEFAULT_DESKTOP_ARTIFACT_NAME: 'deepseek-harness'
+
 /** Environment variable that supplies electron-builder's macOS certificate qualifier. */
 export const MACOS_SIGNING_IDENTITY_ENV: 'DSH_DESKTOP_MACOS_SIGNING_IDENTITY'
 
@@ -42,12 +57,26 @@ export type MacOSNotarizationEnvironment =
   | MacOSApiKeyNotarizationEnvironment
   | MacOSKeychainNotarizationEnvironment
 
+/** Validated Desktop product branding settings resolved from packaging environment variables. */
+export interface DesktopBrandEnvironment {
+  readonly productName: string
+  readonly artifactName: string
+  readonly iconDir: string | undefined
+}
+
 /**
  * Resolve and validate the application identifier shared by every platform target.
  * @param env - Packaging environment.
  * @returns Reverse-DNS application identifier.
  */
 export function resolveDesktopAppId(env: NodeJS.ProcessEnv): string
+
+/**
+ * Resolve optional Desktop product branding overrides for packaging and runtime metadata.
+ * @param env - Packaging environment.
+ * @returns Validated Desktop brand settings.
+ */
+export function resolveDesktopBrandEnvironment(env?: NodeJS.ProcessEnv): DesktopBrandEnvironment
 
 /**
  * Resolve the npm registry used to materialize the bundled runtime and its external dependencies.
